@@ -1,6 +1,6 @@
 # Watcher PostgreSQL 배포
 
-Watcher의 신규 이벤트는 빈 PostgreSQL 데이터베이스에 저장합니다. 기존 SQLite는 과거 기록 보관본이며 새 API에 연결하거나 PostgreSQL로 복사하지 않습니다.
+Watcher의 이벤트는 PostgreSQL에만 저장합니다. 옛 SQLite 기록은 PostgreSQL로 옮겼고 SQLite 볼륨은 2026-12-15에 퇴역했습니다(아래 "SQLite 퇴역").
 
 ## 배포 순서
 
@@ -29,11 +29,11 @@ Generator가 수행하는 스타터 배포·과제 이관·복원·보관·회�
 
 Filemon의 `/ready`는 감시 스레드와 이벤트 재전송 루프가 시작된 뒤에만 200을 반환합니다. `/metrics`는 liveness와 메트릭 수집용이며 readiness 기준으로 사용하지 않습니다.
 
-Filemon과 Procmon 로그 및 spool은 노드별 hostPath에 분리합니다. 로그는 파일당 10MiB, 백업 5개로 순환하며 기존 로그 PVC를 다시 마운트하지 않습니다. 기존 PVC는 이 매니페스트에서 삭제하지 않습니다.
+Filemon과 Procmon 로그 및 spool은 노드별 hostPath에 분리합니다. 로그는 파일당 10MiB, 백업 5개로 순환하며 기존 로그 PVC를 다시 마운트하지 않습니다. 기존 로그 PVC(`watcher-filemon-logs-pvc`, `watcher-procmon-logs-pvc`)는 2026-12-15에 삭제했습니다.
 
-## SQLite 보관 경계
+## SQLite 퇴역 (2026-12-15)
 
-- 기존 PVC와 PV는 삭제하지 않습니다.
-- SQLite를 신규 Watcher의 읽기 또는 쓰기 대상으로 설정하지 않습니다.
-- 과거 기록이 필요할 때만 관리자용 일회성 조회 Pod로 보관본을 엽니다.
-- PostgreSQL 전환 이후 신규 기록의 유일한 원본은 PostgreSQL입니다.
+- 강의·과제에 대응되는 옛 SQLite 이벤트는 2026-09-29에 `public.build_event`, `public.run_event`, `public.snapshot_event`로 가져왔습니다. 2026-12-15에 class·과제 묶음별 건수와 내용 해시가 모두 일치함을 확인했습니다.
+- 과제에 대응되지 않아 위 테이블에 넣을 수 없는 실제 강의 이벤트(과제 폴더 밖 실행 `hw_name=unknown`, `hwN`이 아닌 폴더의 스냅샷)는 `legacy.sqlite_run_event`(11,058행)와 `legacy.sqlite_snapshot_event`(480행)에 원본 값 그대로 보관합니다. Backend와 대시보드는 `legacy` 스키마를 읽지 않습니다.
+- 테스트 강의(`test-1`, `jct-1`, `test252-2`, `test2502`) 기록은 옮기지 않았습니다.
+- `watcher-backend-pvc`(SQLite) 볼륨과 그 백업은 삭제했습니다. PostgreSQL이 Watcher 기록의 유일한 원본이며 CNPG 백업으로 보호됩니다.
