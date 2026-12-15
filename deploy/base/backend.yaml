@@ -89,8 +89,14 @@ spec:
               value: http/protobuf
             - name: OTEL_TRACES_EXPORTER
               value: otlp
+            # HTTP server duration histograms (stable semconv names) go to Prometheus through Alloy;
+            # their exemplars link latency panels to traces.
             - name: OTEL_METRICS_EXPORTER
-              value: none
+              value: otlp
+            - name: OTEL_METRIC_EXPORT_INTERVAL
+              value: "30000"
+            - name: OTEL_SEMCONV_STABILITY_OPT_IN
+              value: http
             - name: OTEL_LOGS_EXPORTER
               value: none
             - name: OTEL_TRACES_SAMPLER
@@ -99,11 +105,22 @@ spec:
               value: "/health$,/ready$,/metrics$"
             - name: OTEL_PYTHON_ASGI_EXCLUDE_SPANS
               value: "send,receive"
+            # The logging instrumentation stays on and OTEL_PYTHON_LOG_CORRELATION=true makes it add
+            # otelTraceID/otelSpanID to every log record (without it 0.67b1 adds nothing and the format
+            # below fails). log-config.json prints them so Loki lines link to Tempo; its root logger
+            # replaces the basicConfig handler the instrumentation installs.
             - name: OTEL_PYTHON_DISABLED_INSTRUMENTATIONS
-              value: "logging,psycopg,psycopg2"
+              value: "psycopg,psycopg2,system_metrics"
+            - name: OTEL_PYTHON_LOG_CORRELATION
+              value: "true"
+            - name: UVICORN_LOG_CONFIG
+              value: /etc/watcher-backend/log-config.json
           volumeMounts:
             - name: otel-python
               mountPath: /otel-auto-instrumentation-python
+              readOnly: true
+            - name: log-config
+              mountPath: /etc/watcher-backend
               readOnly: true
           ports:
             - containerPort: 3000
@@ -130,6 +147,9 @@ spec:
         - name: otel-python
           emptyDir:
             sizeLimit: 200Mi
+        - name: log-config
+          configMap:
+            name: watcher-backend-log-config
 ---
 apiVersion: v1
 kind: Service
@@ -167,3 +187,65 @@ spec:
     - port: watcher-backend-port
       path: /metrics
       interval: 30s
+---
+# uvicorn's default logging config plus the OpenTelemetry trace/span IDs (record attributes set by the
+# logging instrumentation; 0 outside a request). Root stays at WARNING as before, now with the same format.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: watcher-backend-log-config
+data:
+  log-config.json: |
+    {
+      "version": 1,
+      "disable_existing_loggers": false,
+      "formatters": {
+        "default": {
+          "()": "uvicorn.logging.DefaultFormatter",
+          "fmt": "%(levelprefix)s [%(otelTraceID)s,%(otelSpanID)s] %(name)s: %(message)s",
+          "use_colors": false
+        },
+        "access": {
+          "()": "uvicorn.logging.AccessFormatter",
+          "fmt": "%(levelprefix)s [%(otelTraceID)s,%(otelSpanID)s] %(client_addr)s - \"%(request_line)s\" %(status_code)s",
+          "use_colors": false
+        }
+      },
+      "handlers": {
+        "default": {
+          "formatter": "default",
+          "class": "logging.StreamHandler",
+          "stream": "ext://sys.stderr"
+        },
+        "access": {
+          "formatter": "access",
+          "class": "logging.StreamHandler",
+          "stream": "ext://sys.stdout"
+        }
+      },
+      "loggers": {
+        "uvicorn": {
+          "handlers": [
+            "default"
+          ],
+          "level": "INFO",
+          "propagate": false
+        },
+        "uvicorn.error": {
+          "level": "INFO"
+        },
+        "uvicorn.access": {
+          "handlers": [
+            "access"
+          ],
+          "level": "INFO",
+          "propagate": false
+        }
+      },
+      "root": {
+        "handlers": [
+          "default"
+        ],
+        "level": "WARNING"
+      }
+    }
