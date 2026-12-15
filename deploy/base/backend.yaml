@@ -15,6 +15,30 @@ spec:
     spec:
       imagePullSecrets:
         - name: watcher-harbor-registry-secret
+      # OpenTelemetry Python zero-code instrumentation (traces only) -> Alloy (ns logging) -> Tempo (ns tracing).
+      # The bundle is built for Python 3.15; on the app's Python 3.12, wrapt/charset_normalizer use their pure-Python fallbacks.
+      # idna, prometheus_client and typing_extensions are removed from the copy so the app keeps its own versions
+      # (PYTHONPATH entries come before site-packages and would otherwise shadow them).
+      initContainers:
+        - name: otel-autoinstrumentation
+          image: ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-python:0.67b1
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - >-
+              cp -r /autoinstrumentation/. /otel-auto-instrumentation-python/ &&
+              cd /otel-auto-instrumentation-python &&
+              rm -rf prometheus_client prometheus_client-*.dist-info typing_extensions.py typing_extensions-*.dist-info idna idna-*.dist-info
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: otel-python
+              mountPath: /otel-auto-instrumentation-python
       containers:
         - name: watcher-backend
           image: harbor.jedutools.io/jdevops/watcher-backend:REPLACE_WITH_COMMIT_SHA
@@ -41,6 +65,46 @@ spec:
               value: "5"
             - name: DB_MAX_OVERFLOW
               value: "5"
+            - name: OTEL_K8S_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: OTEL_K8S_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: OTEL_K8S_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: PYTHONPATH
+              value: /otel-auto-instrumentation-python/opentelemetry/instrumentation/auto_instrumentation:/otel-auto-instrumentation-python
+            - name: OTEL_SERVICE_NAME
+              value: watcher-backend
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "service.namespace=jcode,deployment.environment.name=prod,k8s.namespace.name=$(OTEL_K8S_NAMESPACE),k8s.pod.name=$(OTEL_K8S_POD_NAME),k8s.node.name=$(OTEL_K8S_NODE_NAME)"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://alloy.logging.svc.cluster.local:4318"
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: http/protobuf
+            - name: OTEL_TRACES_EXPORTER
+              value: otlp
+            - name: OTEL_METRICS_EXPORTER
+              value: none
+            - name: OTEL_LOGS_EXPORTER
+              value: none
+            - name: OTEL_TRACES_SAMPLER
+              value: parentbased_always_on
+            - name: OTEL_PYTHON_EXCLUDED_URLS
+              value: "/health$,/ready$,/metrics$"
+            - name: OTEL_PYTHON_ASGI_EXCLUDE_SPANS
+              value: "send,receive"
+            - name: OTEL_PYTHON_DISABLED_INSTRUMENTATIONS
+              value: "logging,psycopg,psycopg2"
+          volumeMounts:
+            - name: otel-python
+              mountPath: /otel-auto-instrumentation-python
+              readOnly: true
           ports:
             - containerPort: 3000
           readinessProbe:
@@ -62,6 +126,10 @@ spec:
             limits:
               cpu: 500m
               memory: 512Mi
+      volumes:
+        - name: otel-python
+          emptyDir:
+            sizeLimit: 200Mi
 ---
 apiVersion: v1
 kind: Service
