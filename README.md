@@ -14,7 +14,7 @@ JCode Watcher는 [JCode 플랫폼](https://jcode.jbnu.ac.kr)에서 학습자들�
 - [Backend 개발](packages/backend/README.md)
 - [Filemon 개발](packages/filemon/README.md)
 - [Procmon 개발](packages/procmon/README.md)
-- [Kubernetes 배포](deployment.md)
+- 배포: jcode-infra 저장소의 `gitops/jcode/watcher.yaml` (Argo CD, [Backend 문서](packages/backend/README.md#1-배포) 참고)
 
 
 ## 아키텍처

@@ -186,25 +186,9 @@ docker compose down
 
 ### Kubernetes
 
-#### 1. 이미지 빌드 및 배포
+#### 1. 배포
 
-```bash
-# Docker 이미지 빌드
-docker build . -t watcher-backend:latest
-
-# 이미지 저장
-docker save -o watcher-backend.tar watcher-backend:latest
-
-# Kubernetes 리소스 배포
-kubectl apply -f [yaml파일]
-
-# 배포 스크립트 실행
-#config/jcode/image
-./deploy_image.sh watcher-backend.tar
-
-# 배포 재시작
-kubectl rollout restart -n [namespace] deploy/watcher-backend
-```
+운영 매니페스트는 jcode-infra 저장소의 `gitops/jcode/watcher.yaml`에 있고 Argo CD가 적용합니다. 이 저장소의 `main`에 변경이 들어가면 `Publish images` 워크플로가 watcher-backend, watcher-filemon, watcher-procmon 이미지를 Harbor에 올리고 jcode-infra에 digest 변경 PR을 엽니다. 그 PR을 병합하고 Argo CD에서 jcode 앱을 동기화하면 배포됩니다. Secret 값은 클러스터에만 둡니다.
 
 #### 2. 모니터링 및 관리
 
