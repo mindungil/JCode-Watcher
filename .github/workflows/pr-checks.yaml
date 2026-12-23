@@ -32,6 +32,9 @@ jobs:
       AUTO_CREATE_SCHEMA: "false"
       DB_POOL_SIZE: "5"
       DB_MAX_OVERFLOW: "5"
+      # Test values, the same as tests/conftest.py. The app needs 32+ characters.
+      COLLECTOR_TOKEN: test-collector-token-at-least-32-characters
+      QUERY_TOKEN: test-query-token-at-least-32-characters
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
